@@ -135,9 +135,37 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.datase
 $('prev').onclick=()=>{anchor=view==='month'?(()=>{let d=new Date(anchor+'T12:00:00');d.setMonth(d.getMonth()-1);return todayISOFrom(d)})():addDays(anchor,view==='week'?-7:-1);render()};
 $('next').onclick=()=>{anchor=view==='month'?(()=>{let d=new Date(anchor+'T12:00:00');d.setMonth(d.getMonth()+1);return todayISOFrom(d)})():addDays(anchor,view==='week'?7:1);render()};
 $('todayBtn').onclick=()=>{anchor=todayISO();render()};
-async function notify(title,body){if(!('Notification'in window)){alert('Trình duyệt không hỗ trợ thông báo.');return}if(Notification.permission!=='granted'){let p=await Notification.requestPermission();if(p!=='granted')return}new Notification(title,{body})}
-$('enableNotify').onclick=async()=>{if(!('Notification'in window)){ $('notifyStatus').textContent='Trình duyệt không hỗ trợ';return}let p=await Notification.requestPermission();$('notifyStatus').textContent=p==='granted'?'Đã cấp quyền':'Chưa cấp quyền'};
-$('testNotify').onclick=()=>notify('Personal Time Manager','Đây là thông báo thử trên thiết bị Samsung.');
+async function getNotificationRegistration(){
+ if(!('serviceWorker' in navigator)) throw new Error('Trình duyệt không hỗ trợ Service Worker. Hãy dùng Chrome hoặc Samsung Internet mới.');
+ if(!window.isSecureContext) throw new Error('Trang chưa chạy trong môi trường HTTPS an toàn.');
+ const reg = await navigator.serviceWorker.register('./sw.js', {scope:'./'});
+ await navigator.serviceWorker.ready;
+ return reg;
+}
+async function notify(title,body){
+ const status=$('notifyStatus');
+ if(!('Notification' in window)){status.textContent='Trình duyệt không hỗ trợ Notification API.';return}
+ try{
+   if(Notification.permission!=='granted'){
+     const permission=await Notification.requestPermission();
+     if(permission!=='granted'){status.textContent='Quyền thông báo chưa được cấp ('+permission+'). Hãy kiểm tra quyền trang web trong cài đặt trình duyệt.';return}
+   }
+   const reg=await getNotificationRegistration();
+   await reg.showNotification(title,{body,icon:'',badge:'',tag:'ptm-test-'+Date.now(),renotify:true,vibrate:[200,100,200],data:{url:'./'}});
+   status.textContent='Đã gửi yêu cầu thông báo. Nếu không thấy, kiểm tra quyền thông báo của Chrome/Samsung và chế độ Không làm phiền.';
+ }catch(err){status.textContent='Không gửi được thông báo: '+(err.message||String(err));}
+}
+$('enableNotify').onclick=async()=>{
+ const status=$('notifyStatus');
+ if(!('Notification' in window)){status.textContent='Trình duyệt không hỗ trợ thông báo.';return}
+ try{
+   const permission=await Notification.requestPermission();
+   if(permission!=='granted'){status.textContent='Quyền thông báo chưa được cấp ('+permission+').';return}
+   await getNotificationRegistration();
+   status.textContent='Đã cấp quyền và Service Worker đã sẵn sàng. Hãy nhấn Thử thông báo.';
+ }catch(err){status.textContent='Thiết lập thông báo chưa hoàn tất: '+(err.message||String(err));}
+};
+$('testNotify').onclick=()=>notify('Personal Time Manager','Đây là thông báo thử trên điện thoại Samsung.');
 function checkReminders(){if(Notification.permission!=='granted')return;let now=new Date();let date=todayISO(),hm=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;if(lastMinute===now.getMinutes())return;lastMinute=now.getMinutes();tasks.filter(t=>t.date===date&&t.status!=='done').forEach(t=>{let start=mins(t.start),cur=now.getHours()*60+now.getMinutes();if(cur===start-t.remind&&t.remind>0)notify('Sắp đến giờ: '+t.title,'Còn '+t.remind+' phút nữa.');if(cur===start)notify('Đến giờ: '+t.title,'Hãy bắt đầu nhiệm vụ của bạn.')})}
 setInterval(checkReminders,15000);
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -148,7 +176,7 @@ $('commandResult').textContent='Chưa nhận diện được mẫu câu. Bạn c
 $('exportBtn').onclick=()=>{let data={version:1,exportedAt:new Date().toISOString(),tasks,sessions};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='personal-time-manager-backup.json';a.click();URL.revokeObjectURL(a.href)};
 $('importBtn').onclick=()=>$('importFile').click();
 $('importFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!Array.isArray(d.tasks)||!Array.isArray(d.sessions))throw Error('bad');if(!confirm('Khôi phục sẽ thay thế dữ liệu hiện tại. Tiếp tục?'))return;tasks=d.tasks;sessions=d.sessions;save();render();alert('Đã khôi phục dữ liệu.')}catch{alert('Tệp sao lưu không hợp lệ.')}e.target.value=''};
-if('serviceWorker'in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker'in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(err=>{const el=$('notifyStatus');if(el)el.textContent='Service Worker chưa đăng ký được: '+err.message});
 
 $('autoSchedule').onclick=()=>{
  const dayTasks=tasks.filter(t=>t.date===anchor);

@@ -2,6 +2,7 @@
   "name": "Personal Time Manager",
   "short_name": "Time Manager",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f4f6fb",
   "theme_color": "#172554",
